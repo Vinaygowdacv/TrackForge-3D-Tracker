@@ -1,0 +1,22 @@
+schema_version = "1.0.0"
+id = "trackforge_glomap"
+version = "1.0.1"
+name = "TrackForge 3D Tracker"
+tagline = "Recover camera motion and scene points from a video on your CPU"
+maintainer = "TrackForge contributors"
+type = "add-on"
+tags = ["Tracking", "Camera"]
+blender_version_min = "4.2.0"
+blender_version_max = "5.0.0"
+license = ["SPDX:GPL-3.0-or-later"]
+platforms = ["windows-x64", "linux-x64"]
+wheels = [
+  "./wheels/pycolmap-4.0.4-cp311-cp311-manylinux_2_28_x86_64.whl",
+  "./wheels/pycolmap-4.0.4-cp311-cp311-win_amd64.whl",
+  "./wheels/av-16.1.0-cp311-cp311-manylinux_2_28_x86_64.whl",
+  "./wheels/av-16.1.0-cp311-cp311-win_amd64.whl",
+]
+[permissions]
+files = "Read source footage and save local tracking data and logs"
+[build]
+paths_exclude_pattern = ["__pycache__/", "*.pyc", "/*.zip"]
