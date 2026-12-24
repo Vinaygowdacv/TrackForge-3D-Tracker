@@ -1,0 +1,91 @@
+name: Build & Attach Release ZIP
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach TrackForge ZIP to"
+        required: true
+        default: "v1.0.1"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-upload:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Download official cp311 wheels from PyPI
+        run: |
+          mkdir -p wheels
+          python -m pip download --only-binary=:all: --no-deps --python-version 3.11 --implementation cp --abi cp311 --platform win_amd64 -d wheels pycolmap==4.0.4 av==16.1.0
+          python -m pip download --only-binary=:all: --no-deps --python-version 3.11 --implementation cp --abi cp311 --platform manylinux_2_28_x86_64 -d wheels pycolmap==4.0.4 av==16.1.0
+          ls -lh wheels
+
+      - name: Verify wheel SHA-256 checksums
+        run: |
+          sha256sum -c <<'EOF'
+          c7f2bc703d0df260a1fdf4de4253c7f5500ca9fc57772ea241b0cb241bcf972e  wheels/av-16.1.0-cp311-cp311-manylinux_2_28_x86_64.whl
+          273a3e32de64819e4a1cd96341824299fe06f70c46f2288b5dc4173944f0fd62  wheels/av-16.1.0-cp311-cp311-win_amd64.whl
+          32e23b906212195c56506a180239369a38770a75cca699467a9c57092ce8b8ee  wheels/pycolmap-4.0.4-cp311-cp311-manylinux_2_28_x86_64.whl
+          e7ffc8eb9458a571e6987d27f0aed6c1a738bdddc58c3c51bbba02525f1a97e5  wheels/pycolmap-4.0.4-cp311-cp311-win_amd64.whl
+          EOF
+
+      - name: Build Blender extension ZIP
+        id: build
+        run: |
+          python - <<'PY'
+          import tomllib
+          import zipfile
+          from pathlib import Path
+
+          manifest = tomllib.loads(Path("blender_manifest.toml").read_text(encoding="utf-8"))
+          version = manifest["version"]
+          out = Path(f"TrackForge_3D_Tracker_{version}.zip")
+          order = [
+              "blender_manifest.toml",
+              "wheels/pycolmap-4.0.4-cp311-cp311-manylinux_2_28_x86_64.whl",
+              "wheels/pycolmap-4.0.4-cp311-cp311-win_amd64.whl",
+              "wheels/av-16.1.0-cp311-cp311-manylinux_2_28_x86_64.whl",
+              "wheels/av-16.1.0-cp311-cp311-win_amd64.whl",
+              "licenses/COLMAP.txt",
+              "licenses/GLOMAP.txt",
+              "licenses/LGPL-3.txt",
+              "scene_tools.py",
+              "LICENSE",
+              "worker.py",
+              "README.md",
+              "CREDITS.md",
+              "__init__.py",
+              "jobs.py",
+          ]
+          with zipfile.ZipFile(out, "w") as zf:
+              for rel in order:
+                  p = Path(rel)
+                  assert p.is_file(), f"Missing {rel}"
+                  ctype = zipfile.ZIP_STORED if rel.endswith(".whl") else zipfile.ZIP_DEFLATED
+                  zf.write(p, arcname=rel, compress_type=ctype)
+          with zipfile.ZipFile(out, "r") as zf:
+              assert zf.testzip() is None, "Corrupt zip"
+          print(f"Built {out} ({out.stat().st_size:,} bytes)")
+          with open(Path.home() / "zip_name.txt", "w", encoding="utf-8") as f:
+              f.write(str(out))
+          PY
+          echo "zip_name=$(cat "$HOME/zip_name.txt")" >> "$GITHUB_OUTPUT"
+
+      - name: Upload ZIP to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ inputs.tag }}" "${{ steps.build.outputs.zip_name }}" --clobber
